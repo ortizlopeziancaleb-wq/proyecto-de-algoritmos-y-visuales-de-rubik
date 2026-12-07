@@ -1,0 +1,6 @@
+# Motor (rubik_engine)
+numpy>=1.24
+# Laboratorio visual (rubik_lab)
+PySide6>=6.5
+# Pruebas
+pytest>=7

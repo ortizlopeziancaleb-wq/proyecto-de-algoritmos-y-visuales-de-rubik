@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rubik-lab"
+version = "1.0.0"
+description = "Motor de resolución de cubos Rubik N×N×N y laboratorio visual de experimentación"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24"]
+
+[project.optional-dependencies]
+gui = ["PySide6>=6.5"]
+test = ["pytest>=7"]
+
+[project.scripts]
+rubik-engine = "rubik_engine.main:main"
+
+[tool.setuptools.packages.find]
+include = ["rubik_engine*", "rubik_lab*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
