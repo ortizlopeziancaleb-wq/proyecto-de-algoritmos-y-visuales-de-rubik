@@ -143,6 +143,68 @@ def slice_stickers(n: int, axis: int, layer: int) -> np.ndarray:
     return np.unique(np.concatenate(parts))
 
 
+def ring_stickers(n: int, axis: int, layer: int) -> np.ndarray:
+    """Pegatinas de la capa que están en las 4 caras laterales (sin la cara
+    perpendicular al eje). Son 4·N índices, ordenados."""
+    if not 0 <= layer < n:
+        raise ValueError(f"capa {layer} fuera de rango para N={n}")
+    v = layer_coordinate(n, layer)
+    nn = n * n
+    parts = []
+    ar = np.arange(n, dtype=np.int64)
+    for f in range(6):
+        if NORMALS[f][axis] != 0:
+            continue
+        o = int(ORIGINS[f][axis]) * (n - 1)
+        if ROW_DIRS[f][axis] != 0:
+            row = (v - o) * int(ROW_DIRS[f][axis]) // 2
+            parts.append(f * nn + row * n + ar)
+        else:
+            col = (v - o) * int(COL_DIRS[f][axis]) // 2
+            parts.append(f * nn + ar * n + col)
+    return np.sort(np.concatenate(parts))
+
+
+def outer_face_of_layer(n: int, axis: int, layer: int):
+    """Cara perpendicular al eje que pertenece a la capa (o ``None``)."""
+    v = layer_coordinate(n, layer)
+    for f in range(6):
+        if NORMALS[f][axis] != 0 and int(ORIGINS[f][axis]) * (n - 1) == v:
+            return f
+    return None
+
+
+_FACE_ROT_K: dict = {}
+
+
+def face_rotation_k(face: int, axis: int, q: int) -> int:
+    """``k`` tal que, al girar ``q`` cuartos la capa exterior que contiene
+    ``face``, la cara queda como ``np.rot90(cara, k)``.
+
+    Se deduce del propio modelo geométrico (:func:`image_of`) con N=3; el
+    resultado no depende de N porque la rotación es lineal.
+    """
+    key = (face, axis, q % 4)
+    k = _FACE_ROT_K.get(key)
+    if k is None:
+        n = 3
+        layer = 0 if (int(ORIGINS[face][axis]) * (n - 1)) == -(n - 1) else n - 1
+        src = face * 9 + np.arange(9)
+        dst = image_of(n, src, axis, (layer,), q)
+        before = np.arange(9).reshape(3, 3)
+        after = np.empty(9, dtype=np.int64)
+        after[dst - face * 9] = before.reshape(-1)
+        after = after.reshape(3, 3)
+        for cand in range(4):
+            if np.array_equal(np.rot90(before, cand), after):
+                k = cand
+                break
+        else:  # pragma: no cover - imposible con una geometría correcta
+            raise AssertionError("rotación de cara no reconocida")
+        _FACE_ROT_K[key] = k
+    return k
+
+
 def image_of(n: int, idx: np.ndarray, axis: int, layers: Iterable[int], q: int) -> np.ndarray:
     """Posición de destino de cada pegatina de ``idx`` al girar ``q`` cuartos
     positivos las capas ``layers`` del eje ``axis``."""

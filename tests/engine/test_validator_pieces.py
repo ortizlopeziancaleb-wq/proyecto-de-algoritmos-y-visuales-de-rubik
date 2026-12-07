@@ -1,4 +1,3 @@
-import numpy as np
 import pytest
 
 from rubik_engine import CubeState, generate_scramble, validate_state, verify_solution
@@ -8,8 +7,6 @@ from rubik_engine.cube_pieces import (
     edge_slot,
     get_piece_model,
     permutation_parity,
-    read_corners,
-    read_midges,
 )
 from rubik_engine.cubie import IDENTITY, basic_moves
 

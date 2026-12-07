@@ -53,7 +53,7 @@ class PhysicalCube:
         return (x, y, z)
 
     def turn(self, face, depth, turns):
-        n, m = self.n, self.n - 1
+        m = self.n - 1
         axis = {"R": 0, "L": 0, "U": 1, "D": 1, "F": 2, "B": 2}[face]
         positive = face in "RUF"
         coord = m - (depth - 1) if positive else depth - 1
@@ -224,3 +224,27 @@ def test_large_cube_moves_are_fast_and_correct():
     st.apply("R 500R' Uw 3F2")
     st.apply("3F2 Uw' 500R R'")
     assert st.is_solved()
+
+
+@pytest.mark.parametrize("n", [1, 2, 3, 4, 5, 8])
+def test_fast_path_matches_pure_geometry(n):
+    """``apply_move`` (anillo cacheado + rot90 de la cara) == modelo geométrico puro."""
+    import random as _random
+
+    from rubik_engine.cube_geometry import image_of
+    from rubik_engine.cube_moves import enumerate_legal_moves, get_engine
+
+    rng = _random.Random(n)
+    eng = get_engine(n)
+    legal = enumerate_legal_moves(n, include_wide=True, include_rotations=True)
+    for name in rng.sample(legal, min(60, len(legal))):
+        mv = parse_moves(name, n)[0]
+        data = np.arange(6 * n * n, dtype=np.int64).reshape(6, n, n)
+        fast = data.copy()
+        eng.apply_move(fast, mv)
+        axis, layers, q = mv.axis_layers(n)
+        idx = np.arange(6 * n * n)
+        dst = image_of(n, idx, axis, layers, q)
+        ref = np.empty(6 * n * n, dtype=np.int64)
+        ref[dst] = idx
+        assert np.array_equal(fast.reshape(-1), ref), name

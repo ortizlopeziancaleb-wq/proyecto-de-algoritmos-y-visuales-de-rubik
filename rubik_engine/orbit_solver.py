@@ -27,6 +27,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from .cube_geometry import slice_stickers
 from .cube_moves import Move, MoveEngine, invert_moves
 from .resources import CancellationToken
 from .solver_interface import SolverError
@@ -84,8 +85,8 @@ def measure_pure_cycle(engine: MoveEngine, universe: SlotUniverse,
     for mv in seq:
         axis, layers, q = mv.axis_layers(n)
         for layer in layers:
-            src, _ = engine.slice_permutation(axis, layer, q)
-            support.append(src.astype(np.int64))
+            # Soporte completo de la capa (incluida la cara exterior, si la hay).
+            support.append(slice_stickers(n, axis, layer))
     union = np.unique(np.concatenate(support))
     img = engine.sequence_image(union, seq)
     moved = set(union[img != union].tolist())

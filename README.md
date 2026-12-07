@@ -52,7 +52,8 @@ print(result.verified, result.move_count)
 * **Movimientos**: los 6 giros de cara, capas internas, varias capas, giros de
   cubo completo y capas centrales, con inversa. Todos se derivan de un único
   modelo geométrico 3D y se comprueban en las pruebas contra un modelo físico
-  escrito de forma independiente. Un giro de capa interna cuesta O(N).
+  escrito de forma independiente. Un giro de capa interna cuesta O(N); con
+  N=1000, ~1 ms por giro de capa y ~2 ms por giro ancho.
 * **Validación**: condiciones necesarias y suficientes de resolubilidad para
   cualquier N (esquinas, aristas centrales, wings, centros, paridades).
 * **Solucionadores** (todas las soluciones se verifican aplicándolas):

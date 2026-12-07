@@ -24,7 +24,7 @@ import re
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from typing import Iterable, List, Optional, Sequence, Tuple, Union
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -33,8 +33,11 @@ from .cube_geometry import (
     FACE_INDEX,
     FACE_NAMES,
     SIGN_OF_FACE,
+    face_rotation_k,
     image_of,
     index_dtype,
+    outer_face_of_layer,
+    ring_stickers,
     slice_stickers,
 )
 from .resources import EngineError, ResourceLimitError, get_default_limits
@@ -240,8 +243,10 @@ def simplify_moves(moves: Iterable[Move], n: int) -> List[Move]:
 class MoveEngine:
     """Aplica movimientos sobre arrays ``(6, N, N)`` de cualquier tipo.
 
-    Precalcula por capa la permutación de las pegatinas afectadas
-    (``flat[dst] = flat[src]``) y la guarda en una caché LRU limitada en bytes.
+    * Capa suelta: permutación de sus 4·N pegatinas laterales
+      (``flat[dst] = flat[src]``) en una caché LRU limitada en bytes.
+    * Varias capas contiguas: bloques de tiras con slicing (sin índices).
+    * Cara exterior: ``np.rot90`` con el sentido deducido del modelo geométrico.
     """
 
     def __init__(self, n: int, cache_bytes: int = 64 << 20):
@@ -251,16 +256,26 @@ class MoveEngine:
         self._cache_used = 0
         self._lock = threading.Lock()
         self._dtype = index_dtype(self.n)
+        self._plans: Dict[Tuple[int, int], list] = {}
         self.moves_applied = 0
 
     def slice_permutation(self, axis: int, layer: int, q: int) -> Tuple[np.ndarray, np.ndarray]:
+        """Permutación de las pegatinas laterales (4·N) de una capa.
+
+        La cara perpendicular de una capa exterior no se incluye: se gira con
+        ``np.rot90`` (ver :meth:`apply_move`). Así la caché guarda O(N) por
+        entrada en lugar de O(N²) y no se satura con cubos grandes.
+        """
         key = (axis, layer, q % 4)
         with self._lock:
             hit = self._cache.get(key)
             if hit is not None:
                 self._cache.move_to_end(key)
                 return hit
-        src = slice_stickers(self.n, axis, layer)
+        if self.n == 1:
+            src = slice_stickers(self.n, axis, layer)
+        else:
+            src = ring_stickers(self.n, axis, layer)
         dst = image_of(self.n, src, axis, (layer,), q)
         src = src.astype(self._dtype)
         dst = dst.astype(self._dtype)
@@ -274,6 +289,65 @@ class MoveEngine:
                     self._cache_used -= a.nbytes + b.nbytes
         return src, dst
 
+    def _strip_plan(self, axis: int, q: int):
+        """Describe cómo se mueven las 4 tiras laterales de una capa genérica.
+
+        Se deduce de la permutación (modelo geométrico) de la capa 0 y vale
+        para cualquier rango contiguo de capas, porque el índice de tira es
+        ``l`` o ``N-1-l`` y el sentido a lo largo de la tira no depende de
+        ``l``. Devuelve una lista de entradas
+        ``(f, f_es_fila, f_inv, g, g_es_fila, g_inv, invertir_a_lo_largo)``.
+        """
+        key = (axis, q % 4)
+        hit = self._plans.get(key)
+        if hit is not None:
+            return hit
+        n = self.n
+        nn = n * n
+        src, dst = self.slice_permutation(axis, 0, q)
+        src = src.astype(np.int64)
+        dst = dst.astype(np.int64)
+        plan = []
+        for f in sorted(set((src // nn).tolist())):
+            sel = (src // nn) == f
+            s_loc = src[sel] - f * nn
+            d_glob = dst[sel]
+            s_r, s_c = s_loc // n, s_loc % n
+            f_row = bool(np.all(s_r == s_r[0]))
+            # Orden a lo largo de la tira de origen.
+            along = s_c if f_row else s_r
+            order = np.argsort(along)
+            d_glob = d_glob[order]
+            g = int(d_glob[0] // nn)
+            d_loc = d_glob - g * nn
+            d_r, d_c = d_loc // n, d_loc % n
+            g_row = bool(np.all(d_r == d_r[0]))
+            d_along = d_c if g_row else d_r
+            reverse = bool(d_along[0] > d_along[-1]) if n > 1 else False
+            f_idx = int(s_r[0] if f_row else s_c[0])
+            g_idx = int(d_r[0] if g_row else d_c[0])
+            plan.append((f, f_row, f_idx != 0, g, g_row, g_idx != 0, reverse))
+        self._plans[key] = plan  # 9 entradas como máximo, de tamaño constante
+        return plan
+
+    def _apply_block(self, data: np.ndarray, axis: int, lo: int, hi: int, q: int) -> None:
+        """Gira las capas ``lo..hi`` (contiguas) moviendo bloques de tiras."""
+        n = self.n
+        layers = np.arange(lo, hi + 1)
+        blocks = []
+        for f, f_row, f_inv, g, g_row, g_inv, reverse in self._strip_plan(axis, q):
+            fi = (n - 1 - layers) if f_inv else layers
+            block = data[f][fi, :] if f_row else data[f][:, fi].T  # (k, N), copia
+            if reverse:
+                block = block[:, ::-1]
+            blocks.append((g, g_row, g_inv, block))
+        for g, g_row, g_inv, block in blocks:
+            gi = (n - 1 - layers) if g_inv else layers
+            if g_row:
+                data[g][gi, :] = block
+            else:
+                data[g][:, gi] = block.T
+
     def apply_move(self, data: np.ndarray, move: Move) -> None:
         axis, layers, q = move.axis_layers(self.n)
         if q == 0:
@@ -281,9 +355,20 @@ class MoveEngine:
         flat = data.reshape(-1)
         if not np.shares_memory(flat, data):  # pragma: no cover - defensivo
             raise ValueError("el array de estado debe ser contiguo")
-        for layer in layers:
-            src, dst = self.slice_permutation(axis, layer, q)
-            flat[dst] = flat[src]
+        n = self.n
+        if n > 1 and len(layers) > 1:
+            # Giros de varias capas: bloques de tiras con slicing de numpy.
+            self._apply_block(data, axis, min(layers), max(layers), q)
+        else:
+            for layer in layers:
+                src, dst = self.slice_permutation(axis, layer, q)
+                flat[dst] = flat[src]
+        if n > 1:
+            for layer in {layers[0], layers[-1]} & {0, n - 1}:
+                f = outer_face_of_layer(n, axis, layer)
+                k = face_rotation_k(f, axis, q)
+                if k:
+                    data[f] = np.rot90(data[f], k).copy()
         self.moves_applied += 1
 
     def apply_sequence(self, data: np.ndarray, moves: Iterable[Move], token=None) -> int:

@@ -35,10 +35,19 @@ paquete independiente que consume la interfaz pública del motor.
 * Coordenadas enteras centradas: un cubito ocupa posiciones
   `-(N-1), -(N-3), …, N-1` en cada eje. Cada pegatina = (posición, normal).
 * Un giro de capa es una rotación de 90° de las pegatinas cuya coordenada en
-  el eje coincide con la capa. Se precalcula por capa la permutación
-  `(origen → destino)` de **solo las pegatinas afectadas** (4N, o N²+4N si es
-  una cara exterior) y se guarda en una caché LRU limitada en bytes.
-  Aplicar un giro es `flat[dst] = flat[src]`: O(N) para capas internas.
+  el eje coincide con la capa. Todo se deriva de ese modelo geométrico:
+  * capa suelta: permutación `(origen → destino)` de las 4N pegatinas
+    laterales, en una caché LRU limitada en bytes. Se aplica con
+    `flat[dst] = flat[src]`, en O(N);
+  * varias capas contiguas (giros anchos, rotaciones): se mueven bloques de
+    tiras con slicing de numpy, siguiendo un plan deducido de la permutación
+    geométrica de la capa 0. Cuesta O(k·N) y no reserva índices;
+  * cara exterior: `np.rot90`. El sentido se deduce del modelo geométrico y
+    no depende de N.
+
+  Las pruebas comparan este camino rápido con el modelo geométrico puro y
+  con un modelo físico independiente. Coste medido con N=1000:
+  ~1 ms por giro de capa o exterior y ~2 ms por giro ancho de hasta 500 capas.
 * Notación (WCA/SiGN): `R U' F2`, `Rw`, `3Rw`, `r`, `3R` (solo la capa 3),
   `2-3R` (rango), `M E S` (N impar), `x y z` (cubo completo).
 * Representación interna: `Move(face, start, end, turns)`.
