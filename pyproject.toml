@@ -16,6 +16,10 @@ test = ["pytest>=7"]
 
 [project.scripts]
 rubik-engine = "rubik_engine.main:main"
+rubik-lab = "rubik_lab.cli:main"
+
+[project.gui-scripts]
+rubik-lab-gui = "rubik_lab.gui.app:main"
 
 [tool.setuptools.packages.find]
 include = ["rubik_engine*", "rubik_lab*"]

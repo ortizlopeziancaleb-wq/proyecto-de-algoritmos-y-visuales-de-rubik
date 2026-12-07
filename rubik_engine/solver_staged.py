@@ -22,7 +22,7 @@ de usarse, y la solución completa se verifica al final.
 Limitaciones: correcto para cualquier estado válido, pero **no optimiza la
 longitud**. Medido: ≈ 300 giros en 4×4, ≈ 520 en 5×5, ≈ 2 700 en 10×10 y
 del orden de 32·N² para N grande. El tiempo crece aproximadamente como
-O(N³–N⁴) (N=30 ≈ 7 s en una CPU actual); para N muy grandes use el plazo
+O(N³–N⁴) (N=30 ≈ 7–8 s en una CPU actual); para N muy grandes use el plazo
 del contexto para acotarlo.
 """
 
@@ -170,7 +170,7 @@ class StagedCommutatorSolver(Solver):
     limitations = ("Correcto para todo estado válido, pero las soluciones son largas (≈ 300 giros "
                    "en 4x4, ≈ 520 en 5x5, ≈ 32·N² para N grande) porque cada pieza se coloca con un "
                    "3-ciclo de 8 giros más preparación. No es el método de reducción clásico ni "
-                   "busca soluciones cortas. Tiempo ~O(N^3-N^4): N=30 ≈ 7 s; N >= 60 puede "
+                   "busca soluciones cortas. Tiempo ~O(N^3-N^4): N=30 ≈ 7-8 s; N >= 60 puede "
                    "tardar minutos.")
 
     def estimate(self, n: int) -> dict:
